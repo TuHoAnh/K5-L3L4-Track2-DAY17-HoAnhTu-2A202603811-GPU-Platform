@@ -1,0 +1,70 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+# Your DESIGN file (Markdown, PDF, slides, a drawn diagram — your choice) explains WHY.
+app:
+  name: "Parcel Classification at Sorting Station (LogiX-VN)"
+  one_line: "Phân loại ảnh kiện hàng để trạm LogiX-VN chọn tuyến trên băng chuyền."
+load:
+  peak_rps: 12000
+  peak_to_avg: 3.0
+  slo_p95_ms: 100
+  assumption_why: >-
+    Giả định mở rộng từ 1 lên 100 trạm, mỗi trạm 2 camera gửi tối đa
+    60 ảnh crop/s mỗi camera khi có kiện. Mỗi request chứa một ảnh.
+    Trung bình 4.000 request/s. Ngân sách định tuyến từ lúc chụp ảnh là 100 ms.
+tiers:
+  - name: camera-gateway
+    kind: Deployment
+    bound: cpu
+    load_share: 1.0
+    per_replica_rps: 4000  # Giả định cần kiểm chứng với tải thật.
+    target_util: 0.7
+    replicas_peak: 5
+    replicas_min: 2
+    latency_s: 0.005  # Giả định thời gian trung bình tại tầng.
+    in_flight: 60
+    cold_start_s: 1.0  # Giả định với image đã có trên node.
+    scale_signal: cpu
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: parcel-inference
+    kind: Deployment
+    bound: gpu
+    load_share: 1.0
+    per_replica_rps: 10000  # Giả định bảo thủ từ throughput S1 với batch 128.
+    target_util: 0.7
+    replicas_peak: 2
+    replicas_min: 1
+    latency_s: 0.030  # Giả định trung bình, gồm thời gian gom batch.
+    in_flight: 360
+    cold_start_s: 0.24820527800011405  # Cold start của model trong S1.
+    scale_signal: queue_depth
+    gpu: {type: Tesla T4, per_replica: 1, sharing: dedicated}
+evidence:             # copy from YOUR results files; the checker compares
+  from_s1:
+    gpu: Tesla T4
+    X_gpu_img_s: 14904.424631823069
+    p95_ms: 10.180236999985937
+    T_cold_s: 0.24820527800011405
+  from_s2:
+    queue_policy_p95_wait_s: 3.0
+    cpu_policy_p95_wait_s: 229.0
+    queue_policy_worker_seconds: 755
+    cpu_policy_worker_seconds: 315
+cost:
+  gpu_hour_usd: 0.35  # Đơn giá giả định, USD/GPU-giờ.
+  gpu_hours_per_day_min: 24
+  gpu_hours_per_day_peak: 48
+  gpu_hours_per_day_expected: 28  # 4 giờ peak và 20 giờ thấp điểm.
+  usd_per_1k_requests: 0.00002835648  # 28 × 0,35 USD / 345.600 nghìn request.
+failure_modes:
+  - what: "Nhiều làn cùng tăng tốc làm hàng đợi ảnh vượt ngân sách định tuyến."
+    detect: "Theo dõi tuổi mục cũ nhất trong hàng đợi và tỷ lệ request trễ theo từng trạm."
+    respond: "Làm nóng replica thứ hai. Chuyển kiện sắp hết hạn sang làn kiểm tra thủ công."
+  - what: "Pod GPU không sẵn sàng do thiếu T4, CUDA OOM hoặc warm-up thất bại."
+    detect: "Cảnh báo khi Pod Pending vì thiếu GPU, có lỗi CUDA OOM hoặc /readyz báo lỗi."
+    respond: "Giữ pod lỗi ngoài Service, giảm batch khi OOM và chuyển phần tải dư sang làn thủ công."
+  - what: "Camera lệch góc hoặc thiếu sáng làm ảnh kiện mờ và phân loại sai."
+    detect: "Theo dõi độ nét của ảnh và tỷ lệ dự đoán dưới ngưỡng tin cậy theo camera."
+    respond: "Hiệu chỉnh camera, chuyển kiện của camera bị lỗi sang kiểm tra thủ công và kiểm tra lại bằng ảnh mẫu."
+  - what: "Camera gửi lại ảnh khi kết nối chập chờn, có nguy cơ ra lệnh đổi tuyến hai lần cho một kiện."
+    detect: "Đếm request lặp theo parcel_id, camera_id và frame_id."
+    respond: "Trả kết quả đã lưu cho request lặp và dùng parcel_id để chỉ phát một quyết định định tuyến."
