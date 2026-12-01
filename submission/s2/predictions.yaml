@@ -1,0 +1,26 @@
+# Section 2 · write this BEFORE `python run.py s2 matrix`. The run records when this file was saved.
+# check local suggests a worker count. Choose n_workers below before you predict.
+# matrix uses this count; an explicit --n must match it. Do not edit after measuring.
+# A number and one sentence of why. Wrong predictions cost nothing; missing reasoning does.
+n_workers: 8
+w1_route_cost:
+  {
+    threads: 1.0,
+    processes: 5.5,
+    async: 1.0,
+    why: "Việc xử lý Python thuần túy bị giới hạn bởi CPU được thực hiện tuần tự bởi GIL trong các luồng và xử lý bất đồng bộ đơn luồng (~1x), trong khi 8 tiến trình bỏ qua GIL trên các lõi (dưới 8x do chi phí khởi tạo/IPC và chi phí tuần tự Amdahl).",
+  }
+w2_checksum:
+  {
+    threads: 6.5,
+    processes: 5.0,
+    async: 1.0,
+    why: "Việc băm/kiểm tra tổng mở rộng C giải phóng GIL để các luồng có thể mở rộng trên nhiều lõi mà không tốn chi phí IPC, các tiến trình cũng có thể mở rộng nhưng phải trả chi phí pickle/tạo tiến trình, và xử lý bất đồng bộ vẫn là đơn luồng (~1x).",
+  }
+w3_remote_call:
+  {
+    threads: 7.5,
+    processes: 6.0,
+    async: 8.0,
+    why: "Các tác vụ ràng buộc I/O giải phóng GIL trong khi chờ mạng/I/O để các luồng và tác vụ bất đồng bộ chồng chéo lên cả 8 trạng thái chờ đồng thời một cách trơn tru, trong khi các tiến trình phải chịu thêm chi phí khởi tạo/giao tiếp liên tiến trình (IPC).",
+  }
